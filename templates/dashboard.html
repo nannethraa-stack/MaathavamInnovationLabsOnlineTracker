@@ -3,7 +3,7 @@
 {% block content %}
 <section class="hero">
   <div><div class="eyebrow">EXECUTIVE DASHBOARD</div><h1>Deep-Tech Concept Portfolio</h1><p>One executive view for concepts, artifacts, patent progression, POC readiness, commentary and investment.</p></div>
-  <div class="actions"><a class="btn" href="{{ url_for('documents') }}">Documents Here</a>{% if current_role in ['admin','editor'] %}<a class="btn primary" href="{{ url_for('new_project') }}">+ New Concept</a>{% endif %}</div>
+  <div class="actions">{% if current_role in ['admin','editor'] %}<a class="btn primary" href="{{ url_for('new_project') }}">+ New Concept</a>{% endif %}</div>
 </section>
 
 <section class="summary-grid">
