@@ -44,3 +44,43 @@ python app.py
 ```
 
 For deployment, set `MAATHAVAM_SECRET_KEY` and change `MAATHAVAM_BOOTSTRAP_PASSWORD` before first startup.
+
+
+## PowerPoint previews in the Documents library
+
+PowerPoint `.ppt` and `.pptx` files are kept in their original form. When one is uploaded, the application uses the server's local LibreOffice installation to convert it to PDF, then PyMuPDF renders each page to a PNG slide preview. The slides are served by the Maathavam application itself; no third-party online viewer receives the presentation.
+
+### AWS Lightsail / Ubuntu deployment
+
+Install LibreOffice and the Python preview dependency on the application server:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y libreoffice
+```
+
+From the application directory, activate the same virtual environment used by the Waitress service and install the updated requirements:
+
+```bash
+cd /opt/maathavam
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+If the service uses a different virtual-environment path, use that exact environment instead. Restart the service after installation:
+
+```bash
+sudo systemctl restart maathavam.service
+sudo systemctl status maathavam.service --no-pager
+```
+
+Check the conversion tools:
+
+```bash
+command -v libreoffice
+.venv/bin/python -c "import fitz; print('PyMuPDF ready')"
+```
+
+The application writes generated slide PNGs under `uploads/documents/previews/`. Back up this directory together with `uploads/documents/` and `project_dashboard.db`; do not delete it during deployment. The original presentation is retained separately. A failed conversion does not delete the uploaded original; the preview page reports the conversion issue and the original remains downloadable.
+
+For local Windows testing, install LibreOffice on the test computer and install the updated Python requirements in the project's virtual environment. The application detects either `libreoffice` or `soffice` on PATH.
