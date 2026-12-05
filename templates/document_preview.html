@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ document['name'] }} · Documents{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a href="{{ url_for('documents') }}">← Back to Documents</a><div class="eyebrow">DOCUMENT PREVIEW</div><h1>{{ document['name'] }}</h1><p>{{ document['purpose'] }}</p></div>
+  <div class="actions"><a class="btn" href="{{ url_for('document_file', document_id=document['id'], mode='download') }}">Download original</a></div>
+</div>
+<section class="panel">
+  <div class="panel-head"><div><h2>{{ document['original_filename'] }}</h2><p>Uploaded {{ document['created_at']|replace('T',' ') }} UTC · {{ "{:,}".format(document['file_size']) }} bytes</p></div></div>
+  {% if previewable %}
+    <div style="height: min(78vh, 900px); min-height: 520px; border: 1px solid var(--line, #ddd); border-radius: 12px; overflow: hidden;">
+      {% if document['original_filename'].lower().endswith(('.png','.jpg','.jpeg','.gif','.webp')) %}
+        <div style="height:100%;display:grid;place-items:center;background:#f5f6f8;padding:16px;box-sizing:border-box"><img src="{{ file_url }}" alt="{{ document['name'] }}" style="max-width:100%;max-height:100%;object-fit:contain"></div>
+      {% else %}
+        <iframe src="{{ file_url }}" title="Document preview" style="width:100%;height:100%;border:0"></iframe>
+      {% endif %}
+    </div>
+  {% else %}
+    <div class="empty" style="padding:48px 24px;text-align:center">
+      <h2>Preview is not available for this file type</h2>
+      <p>This format is stored safely in the library. Download the original file to open it in its appropriate application, such as Word, Excel or PowerPoint.</p>
+      <a class="btn primary" href="{{ url_for('document_file', document_id=document['id'], mode='download') }}">Download and open</a>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}
