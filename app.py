@@ -15,6 +15,8 @@ BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = BASE_DIR / "project_dashboard.db"
 UPLOAD_DIR = BASE_DIR / "uploads"
 UPLOAD_DIR.mkdir(exist_ok=True)
+DOCUMENT_UPLOAD_DIR = UPLOAD_DIR / "documents"
+DOCUMENT_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("MAATHAVAM_SECRET_KEY", "dev-only-change-me")
@@ -97,6 +99,18 @@ def init_db():
         spent_on TEXT NOT NULL,
         created_at TEXT NOT NULL,
         FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS documents (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        purpose TEXT NOT NULL DEFAULT '',
+        original_filename TEXT NOT NULL,
+        stored_filename TEXT NOT NULL UNIQUE,
+        file_size INTEGER NOT NULL DEFAULT 0,
+        uploaded_by INTEGER,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(uploaded_by) REFERENCES users(id) ON DELETE SET NULL
     );
 
     CREATE TABLE IF NOT EXISTS company_expenses (
@@ -646,6 +660,90 @@ def delete_company_expense(expense_id):
     conn.close()
     flash("Company expense deleted.")
     return redirect(url_for("company_expenses"))
+
+
+@app.route("/documents", methods=["GET", "POST"])
+def documents():
+    if request.method == "POST":
+        if not require_role("admin", "editor"):
+            return "Forbidden", 403
+
+        name = request.form.get("name", "").strip()
+        purpose = request.form.get("purpose", "").strip()
+        file = request.files.get("file")
+        if not name or not purpose or not file or not file.filename:
+            flash("Enter a document name and purpose, and choose a file.")
+            return redirect(url_for("documents"))
+
+        from werkzeug.utils import secure_filename
+        import uuid
+        original_name = unicodedata.normalize("NFC", Path(file.filename).name)
+        safe_name = secure_filename(original_name) or "document"
+        stored_name = f"{uuid.uuid4().hex}_{safe_name}"
+        target = DOCUMENT_UPLOAD_DIR / stored_name
+        file.save(target)
+
+        conn = db()
+        cur = conn.execute("""
+            INSERT INTO documents
+                (name, purpose, original_filename, stored_filename, file_size, uploaded_by, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (name, purpose, original_name, stored_name, target.stat().st_size,
+              session.get("user_id"), now_iso()))
+        audit(conn, "CREATE", "document", cur.lastrowid, name)
+        conn.commit()
+        conn.close()
+        flash("Document uploaded.")
+        return redirect(url_for("documents"))
+
+    conn = db()
+    rows = conn.execute("""
+        SELECT d.*, COALESCE(u.username, 'Former user') AS uploader
+        FROM documents d LEFT JOIN users u ON u.id=d.uploaded_by
+        ORDER BY d.created_at DESC, d.id DESC
+    """).fetchall()
+    conn.close()
+    return render_template("documents.html", documents=rows)
+
+
+@app.route("/documents/<int:document_id>/file/<mode>")
+def document_file(document_id, mode):
+    if mode not in ("view", "download"):
+        return "Not found", 404
+    conn = db()
+    row = conn.execute("SELECT * FROM documents WHERE id=?", (document_id,)).fetchone()
+    conn.close()
+    if not row:
+        return "Document not found", 404
+
+    from flask import send_from_directory
+    return send_from_directory(
+        DOCUMENT_UPLOAD_DIR,
+        row["stored_filename"],
+        as_attachment=(mode == "download"),
+        download_name=row["original_filename"],
+    )
+
+
+@app.route("/documents/<int:document_id>/delete", methods=["POST"])
+def delete_document(document_id):
+    if not require_role("admin", "editor"):
+        return "Forbidden", 403
+    conn = db()
+    row = conn.execute("SELECT * FROM documents WHERE id=?", (document_id,)).fetchone()
+    if not row:
+        conn.close()
+        return "Document not found", 404
+
+    stored = (DOCUMENT_UPLOAD_DIR / row["stored_filename"]).resolve()
+    if DOCUMENT_UPLOAD_DIR.resolve() in stored.parents and stored.is_file():
+        stored.unlink()
+    conn.execute("DELETE FROM documents WHERE id=?", (document_id,))
+    audit(conn, "DELETE", "document", document_id, row["name"])
+    conn.commit()
+    conn.close()
+    flash("Document deleted.")
+    return redirect(url_for("documents"))
 
 
 @app.route("/uploads/<path:filename>")
