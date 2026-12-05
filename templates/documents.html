@@ -1,15 +1,48 @@
 {% extends "base.html" %}
 {% block title %}Documents · Maathavam Innovation Labs{% endblock %}
 {% block content %}
-<section class="hero">
-  <div><div class="eyebrow">MAATHAVAM · KNOWLEDGE & RECORDS</div><h1>Documents Library</h1><p>A central place to add, preview, download and manage company documents.</p></div>
-  <div class="metric"><span>Documents stored</span><strong>{{ documents|length }}</strong></div>
+<style>
+  .documents-hero {
+    display: block;
+    text-align: center;
+    margin-bottom: 24px;
+  }
+  .documents-hero > div {
+    max-width: 760px;
+    margin: 0 auto;
+  }
+  .documents-total {
+    width: min(100%, 340px);
+    margin: 22px auto 30px;
+    text-align: center;
+    padding: 20px 28px;
+  }
+  .documents-total span {
+    margin-bottom: 8px;
+  }
+  .documents-total strong {
+    display: block;
+    font-size: 38px;
+  }
+  @media (max-width: 600px) {
+    .documents-total {
+      margin: 18px auto 24px;
+    }
+  }
+</style>
+
+<section class="hero documents-hero">
+  <div>
+    <div class="eyebrow">MAATHAVAM · KNOWLEDGE & RECORDS</div>
+    <h1>Documents Here</h1>
+    <p>A central place to add, preview, download and manage company documents.</p>
+  </div>
 </section>
-<section class="summary-grid">
-  <div class="metric"><span>Library</span><strong>{{ documents|length }}</strong><small>Available records</small></div>
-  <div class="metric"><span>Access</span><strong>Secure</strong><small>Sign-in required</small></div>
-  <div class="metric"><span>Actions</span><strong>View · Download</strong><small>Delete for Admin / Editor</small></div>
-</section>
+
+<div class="metric documents-total">
+  <span>Total Documents Stored</span>
+  <strong>{{ documents|length }}</strong>
+</div>
 
 {% if current_role in ['admin', 'editor'] %}
 <section class="panel">
