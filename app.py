@@ -706,6 +706,25 @@ def documents():
     return render_template("documents.html", documents=rows)
 
 
+@app.route("/documents/<int:document_id>/preview")
+def document_preview(document_id):
+    conn = db()
+    row = conn.execute("SELECT * FROM documents WHERE id=?", (document_id,)).fetchone()
+    conn.close()
+    if not row:
+        return "Document not found", 404
+
+    suffix = Path(row["original_filename"]).suffix.lower()
+    preview_types = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".txt", ".csv"}
+    previewable = suffix in preview_types
+    return render_template(
+        "document_preview.html",
+        document=row,
+        previewable=previewable,
+        file_url=url_for("document_file", document_id=document_id, mode="view"),
+    )
+
+
 @app.route("/documents/<int:document_id>/file/<mode>")
 def document_file(document_id, mode):
     if mode not in ("view", "download"):
@@ -717,12 +736,18 @@ def document_file(document_id, mode):
         return "Document not found", 404
 
     from flask import send_from_directory
-    return send_from_directory(
+    suffix = Path(row["original_filename"]).suffix.lower()
+    preview_types = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".txt", ".csv"}
+    inline = mode == "view" and suffix in preview_types
+    response = send_from_directory(
         DOCUMENT_UPLOAD_DIR,
         row["stored_filename"],
-        as_attachment=(mode == "download"),
+        as_attachment=not inline,
         download_name=row["original_filename"],
     )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox"
+    return response
 
 
 @app.route("/documents/<int:document_id>/delete", methods=["POST"])
