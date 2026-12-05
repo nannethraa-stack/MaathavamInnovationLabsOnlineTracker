@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}{{ document['name'] }} · Documents{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a href="{{ url_for('documents') }}">← Back to Documents</a><div class="eyebrow">DOCUMENT PREVIEW</div><h1>{{ document['name'] }}</h1><p>{{ document['purpose'] }}</p></div>
+  <div class="actions"><a class="btn" href="{{ url_for('document_file', document_id=document['id'], mode='download') }}">Download original</a></div>
+</div>
+<section class="panel">
+  <div class="panel-head"><div><h2>{{ document['original_filename'] }}</h2><p>Uploaded {{ document['created_at']|replace('T',' ') }} UTC · {{ "{:,}".format(document['file_size']) }} bytes</p></div></div>
+  {% if slide_preview %}
+    <div class="panel" style="background:#151923;color:#fff;padding:18px;border-radius:14px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+        <strong>Presentation viewer</strong>
+        <span id="slideCounter">Slide 1 of {{ document['preview_page_count'] }}</span>
+      </div>
+      <div style="background:#090d14;border-radius:10px;padding:12px;display:grid;place-items:center;min-height:300px">
+        <img id="slideImage" src="{{ slide_url }}" alt="Presentation slide 1" style="display:block;max-width:100%;max-height:68vh;object-fit:contain">
+      </div>
+      <div style="display:flex;justify-content:center;align-items:center;gap:12px;margin-top:14px">
+        <button class="btn" id="prevSlide" type="button" disabled>← Previous</button>
+        <button class="btn primary" id="nextSlide" type="button" {% if document['preview_page_count'] <= 1 %}disabled{% endif %}>Next →</button>
+        <button class="btn" id="fullScreenSlide" type="button">Full screen</button>
+      </div>
+    </div>
+    <script>
+    (() => {
+      const total = {{ document['preview_page_count']|int }};
+      const base = {{ url_for('document_slide', document_id=document['id'], page=1)|tojson }};
+      let current = 1;
+      const image = document.getElementById('slideImage');
+      const counter = document.getElementById('slideCounter');
+      const prev = document.getElementById('prevSlide');
+      const next = document.getElementById('nextSlide');
+      function renderSlide() {
+        image.src = base.replace(/1$/, String(current));
+        image.alt = 'Presentation slide ' + current;
+        counter.textContent = 'Slide ' + current + ' of ' + total;
+        prev.disabled = current === 1;
+        next.disabled = current === total;
+      }
+      prev.addEventListener('click', () => { if (current > 1) { current--; renderSlide(); } });
+      next.addEventListener('click', () => { if (current < total) { current++; renderSlide(); } });
+      document.getElementById('fullScreenSlide').addEventListener('click', async () => {
+        const target = image.closest('.panel');
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else if (target.requestFullscreen) await target.requestFullscreen();
+      });
+      document.addEventListener('keydown', event => {
+        if (event.key === 'ArrowRight' && current < total) { current++; renderSlide(); }
+        if (event.key === 'ArrowLeft' && current > 1) { current--; renderSlide(); }
+      });
+    })();
+    </script>
+  {% elif previewable %}
+    <div style="height: min(78vh, 900px); min-height: 520px; border: 1px solid var(--line, #ddd); border-radius: 12px; overflow: hidden;">
+      {% if document['original_filename'].lower().endswith(('.png','.jpg','.jpeg','.gif','.webp')) %}
+        <div style="height:100%;display:grid;place-items:center;background:#f5f6f8;padding:16px;box-sizing:border-box"><img src="{{ file_url }}" alt="{{ document['name'] }}" style="max-width:100%;max-height:100%;object-fit:contain"></div>
+      {% else %}
+        <iframe src="{{ file_url }}" title="Document preview" style="width:100%;height:100%;border:0"></iframe>
+      {% endif %}
+    </div>
+  {% else %}
+    <div class="empty" style="padding:48px 24px;text-align:center">
+      {% if document['original_filename'].lower().endswith(('.ppt','.pptx')) and document['preview_status'] == 'failed' %}
+      <h2>Slide preview could not be generated</h2>
+      <p>{{ document['preview_error'] or 'Check that LibreOffice and PyMuPDF are installed on the server.' }}</p>
+      {% else %}
+      <h2>Preview is not available for this file type</h2>
+      <p>This format is stored safely in the library. Download the original file to open it in its appropriate application, such as Word, Excel or PowerPoint.</p>
+      <a class="btn primary" href="{{ url_for('document_file', document_id=document['id'], mode='download') }}">Download and open</a>
+      {% endif %}
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

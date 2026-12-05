@@ -10,11 +10,18 @@ import csv
 import hashlib
 import os
 import unicodedata
+import shutil
+import subprocess
+import tempfile
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = BASE_DIR / "project_dashboard.db"
 UPLOAD_DIR = BASE_DIR / "uploads"
 UPLOAD_DIR.mkdir(exist_ok=True)
+DOCUMENT_UPLOAD_DIR = UPLOAD_DIR / "documents"
+DOCUMENT_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+DOCUMENT_PREVIEW_DIR = DOCUMENT_UPLOAD_DIR / "previews"
+DOCUMENT_PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("MAATHAVAM_SECRET_KEY", "dev-only-change-me")
@@ -99,6 +106,22 @@ def init_db():
         FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS documents (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        purpose TEXT NOT NULL DEFAULT '',
+        original_filename TEXT NOT NULL,
+        stored_filename TEXT NOT NULL UNIQUE,
+        file_size INTEGER NOT NULL DEFAULT 0,
+        uploaded_by INTEGER,
+        created_at TEXT NOT NULL,
+        preview_dir TEXT,
+        preview_page_count INTEGER NOT NULL DEFAULT 0,
+        preview_status TEXT NOT NULL DEFAULT 'not_required',
+        preview_error TEXT NOT NULL DEFAULT '',
+        FOREIGN KEY(uploaded_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+
     CREATE TABLE IF NOT EXISTS company_expenses (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         expense_date TEXT NOT NULL,
@@ -117,6 +140,15 @@ def init_db():
     );
     """)
     # Backfill/migrate older databases safely.
+    document_columns = {row[1] for row in conn.execute("PRAGMA table_info(documents)").fetchall()}
+    for column, definition in (
+        ("preview_dir", "TEXT"),
+        ("preview_page_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("preview_status", "TEXT NOT NULL DEFAULT 'not_required'"),
+        ("preview_error", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if column not in document_columns:
+            conn.execute(f"ALTER TABLE documents ADD COLUMN {column} {definition}")
     comment_columns = {row[1] for row in conn.execute("PRAGMA table_info(comments)").fetchall()}
     if "updated_at" not in comment_columns:
         conn.execute("ALTER TABLE comments ADD COLUMN updated_at TEXT")
@@ -143,6 +175,55 @@ def audit(conn, action, entity_type, entity_id=None, details=""):
            VALUES (?, ?, ?, ?, ?, ?)""",
         (session.get("user_id"), action, entity_type, entity_id, details, now_iso()),
     )
+
+
+
+
+def create_powerpoint_previews(source_path, preview_key):
+    """Convert a PPT/PPTX to private PNG slide previews using local server tools."""
+    office = shutil.which("libreoffice") or shutil.which("soffice")
+    if not office:
+        raise RuntimeError("LibreOffice is not installed on this server.")
+
+    try:
+        import fitz
+    except ImportError as exc:
+        raise RuntimeError("PyMuPDF is not installed. Install requirements.txt and restart.") from exc
+
+    preview_path = DOCUMENT_PREVIEW_DIR / preview_key
+    preview_path.mkdir(parents=True, exist_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix="maathavam-ppt-") as temp_name:
+            temp_dir = Path(temp_name)
+            profile_dir = temp_dir / "lo-profile"
+            command = [
+                office,
+                f"-env:UserInstallation={profile_dir.as_uri()}",
+                "--headless",
+                "--convert-to", "pdf",
+                "--outdir", str(temp_dir),
+                str(source_path),
+            ]
+            result = subprocess.run(
+                command, capture_output=True, text=True, timeout=240, check=False
+            )
+            pdf_path = temp_dir / f"{source_path.stem}.pdf"
+            if result.returncode != 0 or not pdf_path.is_file():
+                detail = (result.stderr or result.stdout or "LibreOffice conversion failed").strip()
+                raise RuntimeError(detail[-1000:])
+
+            page_count = 0
+            with fitz.open(pdf_path) as pdf:
+                if pdf.page_count < 1:
+                    raise RuntimeError("The presentation contains no slides.")
+                for index, page in enumerate(pdf):
+                    pixmap = page.get_pixmap(matrix=fitz.Matrix(1.5, 1.5), alpha=False)
+                    pixmap.save(preview_path / f"slide-{index + 1:04d}.png")
+                    page_count += 1
+        return preview_path.name, page_count
+    except Exception:
+        shutil.rmtree(preview_path, ignore_errors=True)
+        raise
 
 
 def current_user():
@@ -646,6 +727,177 @@ def delete_company_expense(expense_id):
     conn.close()
     flash("Company expense deleted.")
     return redirect(url_for("company_expenses"))
+
+
+@app.route("/documents", methods=["GET", "POST"])
+def documents():
+    if request.method == "POST":
+        if not require_role("admin", "editor"):
+            return "Forbidden", 403
+
+        name = request.form.get("name", "").strip()
+        purpose = request.form.get("purpose", "").strip()
+        file = request.files.get("file")
+        if not name or not purpose or not file or not file.filename:
+            flash("Enter a document name and purpose, and choose a file.")
+            return redirect(url_for("documents"))
+
+        from werkzeug.utils import secure_filename
+        import uuid
+        original_name = unicodedata.normalize("NFC", Path(file.filename).name)
+        safe_name = secure_filename(original_name) or "document"
+        stored_name = f"{uuid.uuid4().hex}_{safe_name}"
+        target = DOCUMENT_UPLOAD_DIR / stored_name
+        file.save(target)
+
+        conn = db()
+        suffix = Path(original_name).suffix.lower()
+        preview_status = "not_required"
+        preview_dir = None
+        preview_pages = 0
+        preview_error = ""
+        if suffix in (".ppt", ".pptx"):
+            preview_status = "processing"
+        cur = conn.execute("""
+            INSERT INTO documents
+                (name, purpose, original_filename, stored_filename, file_size,
+                 uploaded_by, created_at, preview_dir, preview_page_count,
+                 preview_status, preview_error)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (name, purpose, original_name, stored_name, target.stat().st_size,
+              session.get("user_id"), now_iso(), preview_dir, preview_pages,
+              preview_status, preview_error))
+        document_id = cur.lastrowid
+        audit(conn, "CREATE", "document", document_id, name)
+        conn.commit()
+        conn.close()
+
+        if suffix in (".ppt", ".pptx"):
+            try:
+                preview_dir, preview_pages = create_powerpoint_previews(
+                    target, Path(stored_name).stem
+                )
+                preview_status = "ready"
+            except Exception as exc:
+                preview_status = "failed"
+                preview_error = str(exc)[:1000]
+            conn = db()
+            conn.execute("""
+                UPDATE documents
+                SET preview_dir=?, preview_page_count=?, preview_status=?, preview_error=?
+                WHERE id=?
+            """, (preview_dir, preview_pages, preview_status, preview_error, document_id))
+            conn.commit()
+            conn.close()
+
+        if preview_status == "ready":
+            flash(f"Document uploaded. {preview_pages} slide preview(s) are ready.")
+        elif suffix in (".ppt", ".pptx"):
+            flash("Document uploaded, but slide preview could not be generated. Check the server's LibreOffice/PyMuPDF setup; the original file is safe.")
+        else:
+            flash("Document uploaded.")
+        return redirect(url_for("documents"))
+
+    conn = db()
+    rows = conn.execute("""
+        SELECT d.*, COALESCE(u.username, 'Former user') AS uploader
+        FROM documents d LEFT JOIN users u ON u.id=d.uploaded_by
+        ORDER BY d.created_at DESC, d.id DESC
+    """).fetchall()
+    conn.close()
+    return render_template("documents.html", documents=rows)
+
+
+@app.route("/documents/<int:document_id>/preview")
+def document_preview(document_id):
+    conn = db()
+    row = conn.execute("SELECT * FROM documents WHERE id=?", (document_id,)).fetchone()
+    conn.close()
+    if not row:
+        return "Document not found", 404
+
+    suffix = Path(row["original_filename"]).suffix.lower()
+    preview_types = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".txt", ".csv"}
+    previewable = suffix in preview_types
+    slide_preview = suffix in (".ppt", ".pptx") and row["preview_status"] == "ready" and row["preview_page_count"] > 0
+    return render_template(
+        "document_preview.html",
+        document=row,
+        previewable=previewable,
+        slide_preview=slide_preview,
+        file_url=url_for("document_file", document_id=document_id, mode="view"),
+        slide_url=url_for("document_slide", document_id=document_id, page=1) if slide_preview else None,
+    )
+
+
+
+
+@app.route("/documents/<int:document_id>/slides/<int:page>")
+def document_slide(document_id, page):
+    conn = db()
+    row = conn.execute("SELECT preview_dir, preview_page_count, preview_status FROM documents WHERE id=?", (document_id,)).fetchone()
+    conn.close()
+    if not row or row["preview_status"] != "ready" or not row["preview_dir"]:
+        return "Slide preview not available", 404
+    if page < 1 or page > row["preview_page_count"]:
+        return "Slide not found", 404
+    folder = (DOCUMENT_PREVIEW_DIR / row["preview_dir"]).resolve()
+    if DOCUMENT_PREVIEW_DIR.resolve() not in folder.parents or not folder.is_dir():
+        return "Slide preview not found", 404
+    from flask import send_from_directory
+    response = send_from_directory(folder, f"slide-{page:04d}.png", mimetype="image/png")
+    response.headers["Cache-Control"] = "private, max-age=3600"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@app.route("/documents/<int:document_id>/file/<mode>")
+def document_file(document_id, mode):
+    if mode not in ("view", "download"):
+        return "Not found", 404
+    conn = db()
+    row = conn.execute("SELECT * FROM documents WHERE id=?", (document_id,)).fetchone()
+    conn.close()
+    if not row:
+        return "Document not found", 404
+
+    from flask import send_from_directory
+    suffix = Path(row["original_filename"]).suffix.lower()
+    preview_types = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".txt", ".csv"}
+    inline = mode == "view" and suffix in preview_types
+    response = send_from_directory(
+        DOCUMENT_UPLOAD_DIR,
+        row["stored_filename"],
+        as_attachment=not inline,
+        download_name=row["original_filename"],
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@app.route("/documents/<int:document_id>/delete", methods=["POST"])
+def delete_document(document_id):
+    if not require_role("admin", "editor"):
+        return "Forbidden", 403
+    conn = db()
+    row = conn.execute("SELECT * FROM documents WHERE id=?", (document_id,)).fetchone()
+    if not row:
+        conn.close()
+        return "Document not found", 404
+
+    stored = (DOCUMENT_UPLOAD_DIR / row["stored_filename"]).resolve()
+    if DOCUMENT_UPLOAD_DIR.resolve() in stored.parents and stored.is_file():
+        stored.unlink()
+    if row["preview_dir"]:
+        preview_folder = (DOCUMENT_PREVIEW_DIR / row["preview_dir"]).resolve()
+        if DOCUMENT_PREVIEW_DIR.resolve() in preview_folder.parents:
+            shutil.rmtree(preview_folder, ignore_errors=True)
+    conn.execute("DELETE FROM documents WHERE id=?", (document_id,))
+    audit(conn, "DELETE", "document", document_id, row["name"])
+    conn.commit()
+    conn.close()
+    flash("Document deleted.")
+    return redirect(url_for("documents"))
 
 
 @app.route("/uploads/<path:filename>")

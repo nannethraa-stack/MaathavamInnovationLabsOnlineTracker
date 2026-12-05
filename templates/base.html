@@ -14,7 +14,7 @@
   </a>
 <nav>
 {% if current_username %}<a href="{{ url_for('dashboard') }}">Dashboard</a>
-<a href="{{ url_for('company_expenses') }}">Company Expenses</a>{% if current_role in ['admin','editor'] %}<a href="{{ url_for('import_projects') }}">Import</a>{% endif %}
+<a href="{{ url_for('company_expenses') }}">Company Expenses</a><a href="{{ url_for('documents') }}">Documents Here</a>{% if current_role in ['admin','editor'] %}<a href="{{ url_for('import_projects') }}">Import</a>{% endif %}
 {% if current_role == 'admin' %}<a href="{{ url_for('audit_page') }}">Audit</a><a href="{{ url_for('users') }}">Users</a>{% endif %}
 <a href="{{ url_for('logout') }}">Sign out ({{ current_username }})</a>{% endif %}
 </nav></header>

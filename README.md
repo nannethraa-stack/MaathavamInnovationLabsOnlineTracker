@@ -44,3 +44,8 @@ python app.py
 ```
 
 For deployment, set `MAATHAVAM_SECRET_KEY` and change `MAATHAVAM_BOOTSTRAP_PASSWORD` before first startup.
+
+
+## Deployment
+
+See [DEPLOYMENT.md](DEPLOYMENT.md) for AWS Lightsail setup, including local LibreOffice conversion for in-app PowerPoint slide previews.
