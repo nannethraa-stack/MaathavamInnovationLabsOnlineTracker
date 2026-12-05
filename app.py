@@ -746,7 +746,6 @@ def document_file(document_id, mode):
         download_name=row["original_filename"],
     )
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox"
     return response
 
 
