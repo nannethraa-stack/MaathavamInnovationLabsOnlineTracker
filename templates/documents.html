@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Documents · Maathavam Innovation Labs{% endblock %}
+{% block content %}
+<div class="page-head">
+  <a href="{{ url_for('dashboard') }}">← Executive Dashboard</a>
+  <div>
+    <div class="eyebrow">DOCUMENT LIBRARY</div>
+    <h1>Documents Here</h1>
+    <p>Store and manage shared company documents and supporting material.</p>
+  </div>
+</div>
+
+{% if current_role in ['admin', 'editor'] %}
+<section class="panel">
+  <div class="panel-head">
+    <div><h2>Upload a Document</h2><p>Enter a clear name and purpose, then select the file. All file types are accepted.</p></div>
+  </div>
+  <form method="post" enctype="multipart/form-data">
+    <div class="form-grid">
+      <label>Document name
+        <input name="name" maxlength="200" placeholder="e.g. Partnership MoU" required>
+      </label>
+      <label>Purpose
+        <textarea name="purpose" rows="2" placeholder="What is this document for?" required></textarea>
+      </label>
+      <label>Choose file
+        <input type="file" name="file" required>
+      </label>
+    </div>
+    <button class="btn primary" type="submit">Upload Document</button>
+  </form>
+</section>
+{% else %}
+<section class="panel"><p>You can view and download documents. Uploading and deleting are available to Admin and Editor accounts.</p></section>
+{% endif %}
+
+<section class="panel">
+  <div class="panel-head">
+    <div><h2>Available Documents</h2><p>{{ documents|length }} document(s) stored.</p></div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Document</th><th>Purpose</th><th>File</th><th>Uploaded</th><th>Uploaded By</th><th>Actions</th></tr></thead>
+      <tbody>
+      {% for document in documents %}
+        <tr>
+          <td><strong>{{ document['name'] }}</strong></td>
+          <td>{{ document['purpose'] }}</td>
+          <td>{{ document['original_filename'] }}<br><small>{{ "{:,}".format(document['file_size']) }} bytes</small></td>
+          <td>{{ document['created_at']|replace('T',' ') }} UTC</td>
+          <td>{{ document['uploader'] }}</td>
+          <td>
+            <div class="actions">
+              <a class="btn" href="{{ url_for('document_file', document_id=document['id'], mode='view') }}" target="_blank" rel="noopener">View</a>
+              <a class="btn" href="{{ url_for('document_file', document_id=document['id'], mode='download') }}">Download</a>
+              {% if current_role in ['admin', 'editor'] %}
+              <form method="post" action="{{ url_for('delete_document', document_id=document['id']) }}" onsubmit="return confirm('Delete this document permanently?');">
+                <button class="btn danger" type="submit">Delete</button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="empty">No documents have been uploaded yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
