@@ -1,19 +1,20 @@
 {% extends "base.html" %}
 {% block title %}Documents · Maathavam Innovation Labs{% endblock %}
 {% block content %}
-<div class="page-head">
-  <a href="{{ url_for('dashboard') }}">← Executive Dashboard</a>
-  <div>
-    <div class="eyebrow">DOCUMENT LIBRARY</div>
-    <h1>Documents Here</h1>
-    <p>Store and manage shared company documents and supporting material.</p>
-  </div>
-</div>
+<section class="hero">
+  <div><div class="eyebrow">MAATHAVAM · KNOWLEDGE & RECORDS</div><h1>Documents Library</h1><p>A central place to add, preview, download and manage company documents.</p></div>
+  <div class="metric"><span>Documents stored</span><strong>{{ documents|length }}</strong></div>
+</section>
+<section class="summary-grid">
+  <div class="metric"><span>Library</span><strong>{{ documents|length }}</strong><small>Available records</small></div>
+  <div class="metric"><span>Access</span><strong>Secure</strong><small>Sign-in required</small></div>
+  <div class="metric"><span>Actions</span><strong>View · Download</strong><small>Delete for Admin / Editor</small></div>
+</section>
 
 {% if current_role in ['admin', 'editor'] %}
 <section class="panel">
   <div class="panel-head">
-    <div><h2>Upload a Document</h2><p>Enter a clear name and purpose, then select the file. All file types are accepted.</p></div>
+    <div><h2>Add a Document</h2><p>Give the document a meaningful title and purpose. Any file type can be stored; supported formats preview here.</p></div>
   </div>
   <form method="post" enctype="multipart/form-data">
     <div class="form-grid">
@@ -36,7 +37,7 @@
 
 <section class="panel">
   <div class="panel-head">
-    <div><h2>Available Documents</h2><p>{{ documents|length }} document(s) stored.</p></div>
+    <div><h2>Document Library</h2><p>Browse the uploaded records. Select View to open the document in this application.</p></div>
   </div>
   <div class="table-wrap">
     <table>
@@ -51,7 +52,7 @@
           <td>{{ document['uploader'] }}</td>
           <td>
             <div class="actions">
-              <a class="btn" href="{{ url_for('document_file', document_id=document['id'], mode='view') }}" target="_blank" rel="noopener">View</a>
+              <a class="btn primary" href="{{ url_for('document_preview', document_id=document['id']) }}">View</a>
               <a class="btn" href="{{ url_for('document_file', document_id=document['id'], mode='download') }}">Download</a>
               {% if current_role in ['admin', 'editor'] %}
               <form method="post" action="{{ url_for('delete_document', document_id=document['id']) }}" onsubmit="return confirm('Delete this document permanently?');">
